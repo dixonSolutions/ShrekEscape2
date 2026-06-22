@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+app/build/
+app/.svelte-kit/
+app/src-tauri/target/
+
+# Local-only asset extractor (not published)
+pull/
+
+# Environment
+.env
+.env.*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
+
+# Separate public game-source repo (nested git)
+game-source/

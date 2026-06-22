@@ -1,0 +1,14 @@
+{
+  "name": "shrek-escape-offline",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Offline desktop app for Shrek: Escape from the Swamp",
+  "scripts": {
+    "app": "pnpm --filter app tauri dev",
+    "app:build": "pnpm --filter app tauri build",
+    "check": "pnpm --filter app check"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

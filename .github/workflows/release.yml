@@ -1,0 +1,153 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            zip
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop app
+        run: pnpm app:build
+
+      - name: Package Linux zip
+        run: node app/scripts/package-release.mjs
+        env:
+          TARGET_OS: linux
+          GITHUB_SHA: ${{ github.sha }}
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-zip
+          path: app/release/ShrekEscape-linux-x64-*.zip
+          if-no-files-found: error
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: app/src-tauri
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build desktop app
+        run: pnpm app:build
+
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          $bundleRoot = "app/src-tauri/target/release/bundle"
+          $outDir = "app/release"
+          $stageDir = Join-Path $outDir "windows/ShrekEscape-windows-x64-$sha"
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          $setup = Get-ChildItem -Path $bundleRoot -Recurse -Filter "*setup.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $setup) {
+            $setup = Get-ChildItem -Path "app/src-tauri/target/release" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $setup) { throw "Windows executable not found after build." }
+
+          Copy-Item $setup.FullName -Destination $stageDir
+          $zipPath = Join-Path $outDir "ShrekEscape-windows-x64-$sha.zip"
+          Compress-Archive -Path (Join-Path $stageDir "*") -DestinationPath $zipPath -Force
+          Write-Host "[release] $zipPath"
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-zip
+          path: app/release/ShrekEscape-windows-x64-*.zip
+          if-no-files-found: error
+
+  publish-release:
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download Linux zip
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-zip
+          path: dist/linux
+
+      - name: Download Windows zip
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-zip
+          path: dist/windows
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: release-${{ github.run_number }}
+          name: Release ${{ github.run_number }} (${{ github.sha }})
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            dist/linux/*.zip
+            dist/windows/*.zip
